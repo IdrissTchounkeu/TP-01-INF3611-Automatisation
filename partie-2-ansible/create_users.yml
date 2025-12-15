@@ -1,0 +1,94 @@
+---
+- name: Automatisation de la création d'utilisateurs Linux
+  hosts: vps_servers
+  vars:
+    target_group: students-inf-361
+    csv_file: ../partie-1-bash/"Login et mot de passe.xlsx" # Chemin local au Playbook
+    ssh_ip: 37.60.250.220
+    ssh_port: 22 # Mettre à jour si vous l'avez changé
+
+  tasks:
+    - name: Installer le module python pour la lecture de CSV si nécessaire
+      ansible.builtin.apt:
+        name: python3-csv
+        state: present
+      when: ansible_os_family == "Debian"
+
+    - name: Créer le groupe {{ target_group }}
+      ansible.builtin.group:
+        name: "{{ target_group }}"
+        state: present
+
+    # Le module read_csv lit le CSV et le stocke dans une variable
+    - name: Lire les données des utilisateurs depuis le CSV
+      ansible.builtin.read_csv:
+        path: "{{ csv_file }}"
+        delimiter: ','
+        skipinitialspace: yes
+      run_once: true # Lire le fichier une seule fois
+      delegate_to: localhost
+      register: user_data
+
+    - name: Créer et configurer les utilisateurs
+      ansible.builtin.user:
+        name: "{{ item['Nom d\'utilisateur/username'] | lower | trim }}"
+        password: "{{ item['Mot de passe/password'] | password_hash('sha512') }}" # Hachage du mot de passe
+        comment: "{{ item['Nom complet/Full name'] | trim }}"
+        groups: "{{ target_group }}"
+        shell: "{{ item['Shell choisi/ Preferred shell'] | default('/bin/bash') | trim }}"
+        state: present
+        update_password: on_create
+      # Filtrer pour s'assurer qu'on ne traite pas l'en-tête ou les lignes vides
+      loop: "{{ user_data.list }}"
+      when: item['Nom d\'utilisateur/username'] is defined and item['Nom d\'utilisateur/username'] | length > 0
+
+    - name: Forcer le changement de mot de passe à la première connexion (Expiration)
+      community.general.shadow:
+        user: "{{ item['Nom d\'utilisateur/username'] | lower | trim }}"
+        expire: 0  # Date UNIX 0 pour forcer le changement
+      loop: "{{ user_data.list }}"
+      when: item['Nom d\'utilisateur/username'] is defined and item['Nom d\'utilisateur/username'] | length > 0
+
+    - name: Configurer le répertoire .ssh et les permissions
+      ansible.builtin.file:
+        path: "/home/{{ item['Nom d\'utilisateur/username'] | lower | trim }}/.ssh"
+        state: directory
+        owner: "{{ item['Nom d\'utilisateur/username'] | lower | trim }}"
+        group: "{{ target_group }}"
+        mode: '0700'
+      loop: "{{ user_data.list }}"
+      when: item['Nom d\'utilisateur/username'] is defined and item['Nom d\'utilisateur/username'] | length > 0
+
+    - name: Envoi d'email à chaque utilisateur (Nécessite une configuration SMTP)
+      community.general.mail:
+        host: mail.server.com   # REMPLACER par votre serveur SMTP
+        port: 587               # REMPLACER par le port SMTP
+        username: user@server.com # REMPLACER
+        password: your_smtp_password # REMPLACER
+        subject: "Vos identifiants de connexion au VPS - INF 3611"
+        body: |
+          Bonjour {{ item['Nom complet/Full name'] | trim }},
+
+          Votre compte utilisateur a été créé sur le serveur VPS.
+          
+          Veuillez trouver ci-dessous vos informations de connexion :
+
+          - **Adresse IP du serveur :** {{ ssh_ip }}
+          - **Port d'écoute SSH :** {{ ssh_port }}
+          - **Nom d'utilisateur :** {{ item['Nom d\'utilisateur/username'] | lower | trim }}
+          - **Mot de passe initial :** {{ item['Mot de passe/password'] | trim }}
+          - **Commande SSH pour la connexion :** ssh {{ item['Nom d\'utilisateur/username'] | lower | trim }}@{{ ssh_ip }} -p {{ ssh_port }}
+          
+          Vous serez invité(e) à changer votre mot de passe à la première connexion.
+          
+          Commande pour transmettre votre clé publique :
+          ssh-copy-id -i ~/.ssh/id_rsa.pub {{ item['Nom d\'utilisateur/username'] | lower | trim }}@{{ ssh_ip }} -p {{ ssh_port }}
+          
+          Cordialement,
+          L'Administration Systèmes
+        to: "{{ item['Email'] | trim }}"
+        from: "admin@server.com"
+      loop: "{{ user_data.list }}"
+      when:
+        - item['Nom d\'utilisateur/username'] is defined and item['Nom d\'utilisateur/username'] | length > 0
+        - item['Email'] is defined and item['Email'] | length > 0
