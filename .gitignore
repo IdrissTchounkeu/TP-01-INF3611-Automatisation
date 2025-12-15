@@ -1,0 +1,31 @@
+# Fichier .gitignore pour le TP-01 INF3611
+
+# --- Terraform ---
+# Fichiers d'état et de cache Terraform
+.terraform/
+*.tfstate
+*.tfstate.backup
+crash.log
+.terraform.lock.hcl
+.terraform-version
+
+# --- Ansible ---
+# Fichiers/dossiers temporaires ou de cache générés par Ansible
+.ansible/
+*.retry
+
+# --- Fichiers d'Environnement et Secrets ---
+# Clés SSH, si elles sont accidentellement copiées dans un sous-dossier
+# ASSUREZ-VOUS QUE VOS CLES PRIVEES NE SONT PAS DANS CE REPERTOIRE!
+id_rsa
+id_dsa
+id_ecdsa
+id_ed25519
+*.pem
+*.key
+
+# Fichiers de données ou temporaires locaux
+# Les fichiers de mots de passe, si vous les avez modifiés en local pour y mettre des secrets non destinés au dépôt
+# Si vous aviez un fichier d'inventaire avec des mots de passe en clair (ce qui est déconseillé)
+secrets.yml
+vault.yml
